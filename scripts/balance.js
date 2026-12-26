@@ -1,9 +1,9 @@
-// Juega partidas con distintas estrategias: node balance.js [partidas]
+// Plays games with different strategies: node scripts/balance.js [games]
 const S = require('../src/sim.js');
 const N = +process.argv[2] || 300;
 const empty = s => { const o = []; for (let l = 0; l < 3; l++) for (let c = 0; c < 6; c++) if (S.canPlace(s, l, c)) o.push([l, c]); return o; };
 const pick = (r, a) => a[Math.floor(r() * a.length)];
-// Daño por segundo que falta en un carril para parar lo que viene antes de que llegue.
+// Damage per second a lane still needs to stop what is coming before it arrives.
 const need = (s, l) => {
   let v = 0;
   s.bugs.forEach(b => { if (b.lane === l) v += b.hp / Math.max(1, b.x / S.CFG.bug[b.type].speed); });
@@ -11,12 +11,12 @@ const need = (s, l) => {
   return v;
 };
 const bots = {
-  nada: () => null,
-  azar: (s, r) => pick(r, empty(s)),
-  'un carril': (s, r) => pick(r, empty(s).filter(p => p[0] === 1)),
-  'carril bueno, casilla al azar': (s, r) => { const l = [0, 1, 2].sort((a, b) => need(s, b) - need(s, a))[0]; return pick(r, empty(s).filter(p => p[0] === l)); },
-  'casilla buena, carril al azar': (s, r) => smart(s, Math.floor(r() * 3)),
-  cuidadosa: s => smart(s, [0, 1, 2].sort((a, b) => need(s, b) - need(s, a))[0]),
+  nothing: () => null,
+  random: (s, r) => pick(r, empty(s)),
+  'one lane': (s, r) => pick(r, empty(s).filter(p => p[0] === 1)),
+  'good lane, random tile': (s, r) => { const l = [0, 1, 2].sort((a, b) => need(s, b) - need(s, a))[0]; return pick(r, empty(s).filter(p => p[0] === l)); },
+  'good tile, random lane': (s, r) => smart(s, Math.floor(r() * 3)),
+  careful: s => smart(s, [0, 1, 2].sort((a, b) => need(s, b) - need(s, a))[0]),
 };
 function smart(s, l) {
   const cols = s.hand === 'ray' ? [0, 1, 2] : s.hand === 'snow' ? [3, 4] : [2, 3];
@@ -34,13 +34,13 @@ function game(seed, bot, react = 0.5) {
   }
   return s;
 }
-// Media de bugs en pantalla en cada tramo de 10 segundos.
+// Average number of bugs on screen in each 10-second span.
 function density(n = 100) {
   const sum = [], cnt = [];
   for (let i = 0; i < n; i++) {
     const s = S.create(1000 + i); let wait = 0.8;
     while (!s.over) {
-      if (s.cd <= 0) { wait -= S.STEP; if (wait <= 0) { const p = bots.cuidadosa(s); if (p) S.place(s, ...p); wait = 0.8; } }
+      if (s.cd <= 0) { wait -= S.STEP; if (wait <= 0) { const p = bots.careful(s); if (p) S.place(s, ...p); wait = 0.8; } }
       S.step(s); s.events.length = 0;
       const k = Math.floor(s.t / 10); sum[k] = (sum[k] || 0) + s.bugs.length; cnt[k] = (cnt[k] || 0) + 1;
     }
@@ -50,13 +50,13 @@ function density(n = 100) {
 module.exports = { game, bots };
 if (require.main === module) {
   const med = a => a.sort((x, y) => x - y)[a.length >> 1];
-  const rows = [...Object.entries(bots).map(([n, b]) => [n, b, 0.5]), ['cuidadosa, nivel del usuario (1,25 s)', bots.cuidadosa, 1.25], ['cuidadosa, 2 s', bots.cuidadosa, 2]];
+  const rows = [...Object.entries(bots).map(([n, b]) => [n, b, 0.5]), ['careful, 1.25 s per move', bots.careful, 1.25], ['careful, 2 s per move', bots.careful, 2]];
   for (const [name, bot, react] of rows) {
     const g = Array.from({ length: N }, (_, i) => game(1000 + i, bot, react));
-    console.log(name.padEnd(38), 'gana', (100 * g.filter(s => s.won).length / N).toFixed(0).padStart(3) + '%',
-      '| dura', med(g.map(s => s.t)).toFixed(0).padStart(3) + 's', '| puntos', String(med(g.map(s => s.score))).padStart(4), `(${Math.min(...g.map(s => s.score))}-${Math.max(...g.map(s => s.score))})`,
-      '| vidas', (g.reduce((a, s) => a + s.lives, 0) / N).toFixed(1), '| llega al desempate', (100 * g.filter(s => s.t > S.CFG.rush).length / N).toFixed(0) + '%',
-      '| fugas TOP/MID/BOT', [0, 1, 2].map(l => (g.reduce((a, s) => a + s.leaks[l], 0) / N).toFixed(1)).join(' '));
+    console.log(name.padEnd(38), 'wins', (100 * g.filter(s => s.won).length / N).toFixed(0).padStart(3) + '%',
+      '| lasts', med(g.map(s => s.t)).toFixed(0).padStart(3) + 's', '| score', String(med(g.map(s => s.score))).padStart(4), `(${Math.min(...g.map(s => s.score))}-${Math.max(...g.map(s => s.score))})`,
+      '| lives', (g.reduce((a, s) => a + s.lives, 0) / N).toFixed(1), '| reaches tiebreak', (100 * g.filter(s => s.t > S.CFG.rush).length / N).toFixed(0) + '%',
+      '| leaks TOP/MID/BOT', [0, 1, 2].map(l => (g.reduce((a, s) => a + s.leaks[l], 0) / N).toFixed(1)).join(' '));
   }
-  console.log('bugs en pantalla:', density());
+  console.log('bugs on screen:', density());
 }

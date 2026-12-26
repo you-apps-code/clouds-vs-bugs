@@ -1,4 +1,4 @@
-// Reglas del juego, sin pantalla. Mismo seed + mismas jugadas = misma partida.
+// Game rules, no screen. Same seed + same moves = same game.
 (function (root) {
   const LANES = 3, COLS = 6, STEP = 1 / 30;
   const CFG = {
@@ -14,12 +14,12 @@
       tank:   { hp: 15, speed: 0.27, pts: 40 },
     },
     lanes: [{ name: 'TOP', bug: 'tank' }, { name: 'MID', bug: 'fast' }, { name: 'BOT', bug: 'normal', pair: true }],
-    laneMix: [0.38, 0.34, 0.28],    // con qué frecuencia ataca cada carril
+    laneMix: [0.38, 0.34, 0.28],    // how often each lane is attacked
     chew: 1.6, lifeBonus: 100,
-    gap: [3.4, 1.3], finalGap: 0.6, // segundos entre bugs: inicio, final y última oleada
-    finalHp: 3.0,                   // vida extra en la última oleada
-    grow: 0.9,                      // vida extra de los bugs al final de la partida
-    rush: 115,                      // desempate: desde aquí nada los frena y corren el doble (se avisa en pantalla)
+    gap: [3.4, 1.3], finalGap: 0.6, // seconds between bugs: start, end and final wave
+    finalHp: 3.0,                   // extra health in the final wave
+    grow: 0.9,                      // extra bug health by the end of the game
+    rush: 115,                      // tiebreak: from here nothing slows bugs and they run twice as fast (announced on screen)
   };
 
   function rng(seed) {
@@ -32,10 +32,10 @@
     };
   }
 
-  // Cada carril tiene su carácter: TOP, pocos y duros; MID, rápidos; BOT, de dos en dos.
-  // Todas las oleadas se deciden al empezar: no dependen de cómo se juegue.
+  // Each lane has its own character: TOP, few and tough; MID, fast; BOT, in pairs.
+  // Every wave is decided at the start and does not depend on how you play.
   function buildSpawns(r) {
-    const out = [], intro = [0, 2, 1];              // se presenta un carril cada vez
+    const out = [], intro = [0, 2, 1];              // introduce one lane at a time
     let t = 1.5, prev = -1, run = 0;
     while (t < CFG.lastSpawn) {
       const p = t / CFG.lastSpawn, final = t >= CFG.finalWave, mid = t >= CFG.midWave[0] && t < CFG.midWave[1];
@@ -78,7 +78,7 @@
     return s;
   }
 
-  // 'new' | 'merge' | 'swap' | null (no se puede)
+  // 'new' | 'merge' | 'swap' | null (not allowed)
   function canPlace(s, lane, col) {
     if (s.over || s.cd > 0 || lane < 0 || lane >= LANES || col < 0 || col >= COLS) return null;
     const c = s.grid[lane][col];
@@ -154,7 +154,7 @@
     s.bugs = s.bugs.filter(b => {
       if (b.gone) return false;
       if (b.hp > 0) return true;
-      // Cuanto más lejos del servidor cae, más vale: de x1 a x3, con el premio gordo al fondo.
+      // Bugs are worth more the farther from the server they fall: x1 to x3, rising fastest at the far end.
       const pts = Math.round(CFG.bug[b.type].pts * (1 + 2 * Math.min(1, b.x / COLS) ** 2));
       s.kills++; s.score += pts;
       s.events.push({ k: 'pop', lane: b.lane, x: b.x, pts });

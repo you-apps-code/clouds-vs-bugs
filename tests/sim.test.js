@@ -5,7 +5,7 @@ const html = fs.readFileSync(path.join(__dirname, '../src/index.html'), 'utf8');
 const COURSE = +html.match(/const COURSE = (\d+);/)[1];
 
 test('same course and same moves give the same game', () => {
-  const a = game(COURSE, bots.cuidadosa), b = game(COURSE, bots.cuidadosa);
+  const a = game(COURSE, bots.careful), b = game(COURSE, bots.careful);
   assert.deepEqual([a.score, a.t, a.lives], [b.score, b.t, b.lives]);
 });
 
@@ -24,7 +24,7 @@ test('placing: new, merge up to the maximum level, swap and cooldown', () => {
 test('doing nothing loses', () => assert.equal(game(COURSE, () => null).won, false));
 
 test('the fixed course meets the targets for 1st, 2nd and 3rd plays', () => {
-  const [a, b, c] = ['primera', 'segunda', 'tercera'].map(l => rate(COURSE, l, 200, 7000));
+  const [a, b, c] = ['first', 'second', 'third'].map(l => rate(COURSE, l, 200, 7000));
   assert.ok(a.win < 0.2 && a.t >= 70, `1st: ${a.win} ${a.t}`);
   assert.ok(b.win > 0.3 && b.win < 0.6, `2nd: ${b.win}`);
   assert.ok(c.win > 0.7 && c.win < 0.95, `3rd: ${c.win}`);

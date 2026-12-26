@@ -27,7 +27,7 @@ function station() {
     location: { search: '', origin: 'null' }, URLSearchParams, matchMedia: () => element('landscape'),
     addEventListener: (type, handler) => element('window').addEventListener(type, handler),
     requestAnimationFrame: callback => frames.push(callback),
-    move: bots.cuidadosa
+    move: bots.careful
   });
   const read = file => fs.readFileSync(path.join(__dirname, '../src', file), 'utf8');
   const run = script => vm.runInContext(script, context);

@@ -1,8 +1,9 @@
 {
   "name": "clouds-vs-bugs",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "private": true,
   "description": "A 100-second lane defense booth game",
+  "license": "MIT",
   "scripts": {
     "test": "node --test tests/*.test.js",
     "balance": "node scripts/balance.js",
