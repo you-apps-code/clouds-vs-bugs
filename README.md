@@ -4,6 +4,8 @@ A lane defense mini game for event booths. One player, one gesture, about 100 se
 
 **Play it now: <https://you-apps-code.github.io/clouds-vs-bugs/>** (nothing to install, no account)
 
+**Watch the video: <https://www.youtube.com/watch?v=1o51nh3njSw>** (under two minutes)
+
 ![Title screen with the clouds on the left and the bugs on the right](docs/title.png)
 
 You play for Cloud9 and defend the JetBrains server. Built for the [Cloud9 x JetBrains: Sky's The Limit Hackathon 2026](https://cloud9.devpost.com/), Category 3: Event Mini Game.
@@ -72,7 +74,7 @@ One developer directed two AI agents and made the product decisions: the genre, 
 | **Codex**, in JetBrains Air inside WebStorm | The original artwork, logo style and sound, the English interface, fullscreen on phones, the static background layer that reduces flicker, the leaderboard and the two-window booth mode. Air's built-in browser was used to check the screens |
 | **Claude Code** | The first playable prototype, the rules, the simulated players and the course search, the final name and logo letters, reviews and this README |
 
-Both agents follow the same rules in [AGENTS.md](AGENTS.md).
+Both agents follow the same rules in [AGENTS.md](AGENTS.md). The full story, with what went wrong, is in the [AI Showcase](AI_SHOWCASE.md).
 
 ## Develop
 
