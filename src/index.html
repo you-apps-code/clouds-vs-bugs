@@ -1,73 +1,114 @@
 <!doctype html>
-<html lang="es">
+<html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Nubes contra bugs</title>
-<meta name="claude:search" content="Minijuego de defensa por tres carriles (tower defense) para una persona, de unos 100 segundos. Se toca una casilla para colocar nubes de rayo, nieve o viento y evitar que los bugs lleguen al servidor. Fondo azul oscuro, nubes de colores y bugs dibujados con formas simples. Prototipo.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Clouds vs Bugs</title>
+<meta name="claude:search" content="Single-player lane defense (tower defense) mini game of about 100 seconds. Tap a tile to place lightning, snow or wind clouds and keep the bugs away from the server. Cartoon arcade look: blue sky, clouds with faces, insects and a big white and yellow sign. Unofficial fan project.">
+<link rel="icon" href="bolt.svg">
 <style>
-  html,body{margin:0;height:100%;background:#0b1626;overflow:hidden;font-family:system-ui,sans-serif}
-  canvas{display:block;width:100vw;height:100vh;height:100dvh;touch-action:none;cursor:pointer}
+  html,body{margin:0;height:100%;background:#172c85;overflow:hidden;font-family:system-ui,sans-serif}
+  body{position:fixed;inset:0;height:auto;margin:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+  canvas{position:fixed;inset:0;display:block;width:100vw;height:100vh;height:100dvh}
+  #scenery{pointer-events:none}
+  #c{touch-action:none;cursor:pointer;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none}
 </style>
 </head>
 <body>
-<canvas id="c" aria-label="Juego: coloca nubes para que los bugs no lleguen al servidor"></canvas>
+<canvas id="scenery" aria-hidden="true"></canvas>
+<canvas id="c" aria-label="Clouds vs Bugs. Place clouds to keep bugs away from the server."></canvas>
 <script src="sim.js"></script>
+<script src="formation.js"></script>
+<script src="art.js"></script>
+<script src="sound.js"></script>
 <script>
 const { LANES, COLS, STEP, CFG } = Sim;
-const cv = document.getElementById('c'), g = cv.getContext('2d');
-const W = 960, H = 600, GX = 130, GY = 150, TW = 118, TH = 118;      // coordenadas del diseño
-const COL = { ray: '#ffd23f', snow: '#8fe3ff', wind: '#b7f7c5' };
-const NAME = { ray: 'Rayo', snow: 'Nieve', wind: 'Viento' };
-const SAYS = { ray: 'hace daño', snow: 'frena', wind: 'empuja' };
-const BUG = { normal: '#ff5d73', fast: '#ff9f43', tank: '#a55eea' };
-
-// Recorrido único para todo el evento, elegido con course.js. ?seed=7 fuerza otro para pruebas.
+const cv = document.getElementById('c'), foreground = cv.getContext('2d');
+const still = document.getElementById('scenery'), background = still.getContext('2d', { alpha: false });
+let g = foreground;
+const BASE_W = 1056, H = 600, GX = 108;
+let W = BASE_W, TW = 118, GY, TH, positions = [];
+const NAME = { ray: 'Lightning', snow: 'Snow', wind: 'Wind' };
+const SAYS = { ray: 'deals damage', snow: 'slows bugs', wind: 'pushes back' };
+// One fixed course for the event, selected with course.js. Use ?seed=7 to test another course.
 const COURSE = 320;
 const q = new URLSearchParams(location.search), d = new Date();
 const seed = q.has('seed') ? (+q.get('seed') || 0) : COURSE;
-const today = `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;   // la tabla empieza vacía cada día
-const KEY = `nubes-bugs-v4-${seed}-${today}`; // subir la versión al cambiar las reglas: los puntos no son comparables
+const today = `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;   // Scores reset daily.
+const KEY = `nubes-bugs-v4-${seed}-${today}`; // Bump the version when rule changes make scores incomparable.
 let tries = [];
 try { tries = JSON.parse(localStorage.getItem(KEY)) || []; } catch {}
 
-let mode = 'title', s = Sim.create(seed), fx = [], hover = null, shake = 0, acc = 0, last = 0, endAt = 0, clock = 0, deny = 0, mute = false;
+let mode = 'title', s = Sim.create(seed), fx = [], hover = null, acc = 0, last = 0, endAt = 0, clock = 0, deny = 0;
 
-let ac;
-function beep(f, len, type = 'sine', vol = 0.05, to = f) {
-  if (mute || !ac) return;
-  const o = ac.createOscillator(), v = ac.createGain(), t = ac.currentTime;
-  o.type = type; o.frequency.setValueAtTime(f, t); o.frequency.exponentialRampToValueAtTime(to, t + len);
-  v.gain.setValueAtTime(vol, t); v.gain.exponentialRampToValueAtTime(0.0001, t + len);
-  o.connect(v).connect(ac.destination); o.start(t); o.stop(t + len);
-}
 function start() {
-  try { ac = ac || new AudioContext(); ac.resume(); } catch {}
-  s = Sim.create(seed); fx = []; shake = 0; acc = 0; mode = 'play';
+  sound.enable(); sound.play('start');
+  s = Sim.create(seed); fx = []; positions = []; hover = null; deny = acc = 0; mode = 'play';
 }
 function finish() {
   mode = 'end'; endAt = clock;
   tries.push(s.score); tries = tries.slice(-50);
   try { localStorage.setItem(KEY, JSON.stringify(tries)); } catch {}
-  s.won ? [523, 659, 784].forEach((f, i) => setTimeout(() => beep(f, 0.25, 'triangle', 0.08), i * 120)) : beep(300, 0.7, 'sawtooth', 0.05, 70);
+  sound.play(s.won ? 'won' : 'lost');
 }
 
-const view = () => { const k = Math.min(innerWidth / W, innerHeight / H); return { k, x: (innerWidth - W * k) / 2, y: (innerHeight - H * k) / 2 }; };
+// Touch browsers normally require a gesture to hide their navigation bars.
+// Try once per rotation so a manual exit is respected.
+const landscape = matchMedia('(orientation: landscape) and (pointer: coarse)');
+const root = document.documentElement;
+let fullscreenRequested = false;
+async function enterLandscape() {
+  if (!landscape.matches || fullscreenRequested || document.fullscreenElement ||
+      document.webkitFullscreenElement || navigator.userActivation?.isActive === false) return;
+  const request = root.requestFullscreen || root.webkitRequestFullscreen;
+  if (!request || document.fullscreenEnabled === false) return;
+  fullscreenRequested = true;
+  try { await request.call(root, { navigationUI: 'hide' }); }
+  catch { /* Embedded games may only use the space their host provides. */ }
+}
+landscape.addEventListener('change', async () => {
+  if (landscape.matches) {
+    if (navigator.userActivation?.isActive) enterLandscape();
+    return;
+  }
+  if (!fullscreenRequested) return;
+  fullscreenRequested = false;
+  if ((document.fullscreenElement || document.webkitFullscreenElement) === root) {
+    const exit = document.exitFullscreen || document.webkitExitFullscreen;
+    try { await exit.call(document); } catch { /* Already dismissed by the browser. */ }
+  }
+});
+cv.addEventListener('pointerup', enterLandscape);
+
+const portrait = () => cv.clientWidth < cv.clientHeight * 0.95;
+function view() {
+  // The sky fills the canvas. Keep controls and tap targets inside the safe area.
+  const safe = document.body.getBoundingClientRect(), tall = portrait();
+  const width = tall && mode !== 'play' ? 630 : BASE_W;
+  const height = tall ? (mode === 'play' ? 1320 : 970) : H;
+  const k = Math.min(safe.width / width, safe.height / height);
+  W = landscape.matches && mode === 'play' ? safe.width / k : BASE_W;
+  // Leave the same space beyond the spawn point for crowded bugs and lane names.
+  TW = (W - GX - 181) / (COLS + 0.5);
+  TH = tall ? 200 : 128;
+  GY = 324 - LANES * TH / 2;
+  return { k, x: safe.left + (safe.width - W * k) / 2, y: safe.top + (safe.height - H * k) / 2 };
+}
 function cell(e) {
   const v = view(), x = (e.clientX - v.x) / v.k, y = (e.clientY - v.y) / v.k;
   const col = Math.floor((x - GX) / TW), lane = Math.floor((y - GY) / TH);
   return col >= 0 && col < COLS && lane >= 0 && lane < LANES ? { lane, col } : null;
 }
-cv.addEventListener('pointermove', e => { hover = e.pointerType === 'mouse' ? cell(e) : null; });
+cv.addEventListener('pointermove', e => { hover = mode === 'play' && e.pointerType === 'mouse' ? cell(e) : null; });
 cv.addEventListener('pointerleave', () => { hover = null; });
 cv.addEventListener('pointerdown', e => {
   if (mode === 'title') return start();
   if (mode === 'end') { if (clock - endAt > 0.8) start(); return; }
   const p = cell(e);
-  if (p && !Sim.place(s, p.lane, p.col)) { deny = 0.25; beep(140, 0.08, 'square', 0.03); }
+  if (p && !Sim.place(s, p.lane, p.col)) { deny = 0.25; sound.play('deny'); }
 });
 addEventListener('keydown', e => {
-  if (e.key === 'm' || e.key === 'M') mute = !mute;
+  if (e.key === 'm' || e.key === 'M') sound.toggle();
   if ((e.key === ' ' || e.key === 'Enter') && !e.repeat && mode !== 'play' && (mode === 'title' || clock - endAt > 0.8)) start();
   if (e.key === 'Escape') mode = 'title';
 });
@@ -76,140 +117,250 @@ const px = x => GX + x * TW, cy = l => GY + l * TH + TH / 2;
 function drain() {
   for (const e of s.events) {
     const y = cy(e.lane), x = px((e.col ?? 0) + 0.5);
-    if (e.k === 'zap') { fx.push({ k: 'zap', x, y: y - 6, x2: px(e.x), lv: e.level, t: 0, d: 0.14 }); beep(880 + 160 * e.level, 0.05, 'square', 0.012, 300); }
-    if (e.k === 'gust') { fx.push({ k: 'gust', x, y, t: 0, d: 0.45 }); beep(260, 0.25, 'sine', 0.03, 520); }
-    if (e.k === 'pop') { fx.push({ k: 'pop', x: px(e.x), y, t: 0, d: 0.7, pts: e.pts }); beep(420, 0.12, 'triangle', 0.05, 900); }
-    if (e.k === 'new' || e.k === 'swap') { fx.push({ k: 'ring', x, y, t: 0, d: 0.3 }); beep(330, 0.09, 'sine', 0.06, 440); }
-    if (e.k === 'merge') { fx.push({ k: 'ring', x, y, t: 0, d: 0.5, big: 1 }); beep(440, 0.2, 'triangle', 0.08, 990); }
-    if (e.k === 'eaten') { fx.push({ k: 'ring', x, y, t: 0, d: 0.4, bad: 1 }); beep(200, 0.15, 'sawtooth', 0.03, 90); }
-    if (e.k === 'leak') { shake = 0.4; fx.push({ k: 'leak', y, t: 0, d: 0.6 }); beep(160, 0.35, 'sawtooth', 0.07, 50); }
+    sound.play(e.k, s.grid[e.lane][e.col]?.type ?? 'ray');
+    // Aim at the visible row of a clustered target, including a lethal hit.
+    if (e.k === 'zap' || e.k === 'pop') {
+      const target = positions.find(p => p.bug.lane === e.lane && Math.abs(p.bug.x - e.x) < 0.05);
+      const tx = target ? GX + target.x : px(e.x), dy = target?.offset ?? 0;
+      if (e.k === 'zap') fx.push({ k: 'zap', x, y, x2: tx, dy, lv: e.level, t: 0, d: 0.16 });
+      else fx.push({ k: 'pop', x: tx, y: y + dy, t: 0, d: 0.72, pts: e.pts });
+    }
+    if (e.k === 'gust') fx.push({ k: 'gust', x, y, t: 0, d: 0.45 });
+    if (['new', 'swap', 'merge', 'eaten'].includes(e.k))
+      fx.push({ k: 'ring', x, y, t: 0, d: 0.38, big: e.k === 'merge', bad: e.k === 'eaten' });
+    if (e.k === 'leak') fx.push({ k: 'leak', y, t: 0, d: 0.6 });
   }
   s.events.length = 0;
 }
 
-const text = (t, x, y, size, color = '#fff', align = 'center', weight = 700) => {
-  g.font = `${weight} ${size}px system-ui,sans-serif`; g.textAlign = align; g.textBaseline = 'middle'; g.fillStyle = color; g.fillText(t, x, y);
-};
-function box(x, y, w, h, r, fill, stroke) {
-  g.beginPath(); g.roundRect(x, y, w, h, r);
-  if (fill) { g.fillStyle = fill; g.fill(); }
-  if (stroke) { g.strokeStyle = stroke; g.lineWidth = 3; g.stroke(); }
+function text(t, x, y, size, color = '#fff', align = 'center', weight = 800, outline = 0) {
+  g.font = weight + ' ' + size + 'px system-ui, sans-serif';
+  g.textAlign = align; g.textBaseline = 'middle';
+  if (outline) { g.strokeStyle = INK; g.lineWidth = outline; g.strokeText(t, x, y); }
+  g.fillStyle = color; g.fillText(t, x, y);
 }
-function cloud(type, x, y, size, level = 1, alpha = 1) {
-  g.save(); g.globalAlpha *= alpha; g.translate(x, y); g.scale(size / 40, size / 40);
-  g.fillStyle = COL[type];
-  // Una sola silueta: con transparencia no se notan los círculos.
-  g.beginPath();
-  for (const [cx, yy, r] of [[-18, 4, 15], [0, -7, 20], [19, 4, 14]]) { g.moveTo(cx + r, yy); g.arc(cx, yy, r, 0, 7); }
-  g.roundRect(-32, 2, 64, 17, 8); g.fill();
-  g.strokeStyle = g.fillStyle = '#12233a'; g.lineWidth = 3.5; g.lineCap = 'round';
-  g.beginPath();
-  if (type === 'ray') { g.moveTo(4, -15); g.lineTo(-7, 2); g.lineTo(6, 2); g.lineTo(-4, 16); }
-  if (type === 'snow') for (let i = 0; i < 3; i++) { const a = i * Math.PI / 3; g.moveTo(-11 * Math.cos(a), -11 * Math.sin(a)); g.lineTo(11 * Math.cos(a), 11 * Math.sin(a)); }
-  if (type === 'wind') { g.moveTo(-13, -4); g.lineTo(11, -4); g.lineTo(5, -10); g.moveTo(-13, 7); g.lineTo(11, 7); g.lineTo(5, 13); }
-  g.stroke();
-  for (let i = 0; i < level && level > 1; i++) { g.beginPath(); g.arc((i - (level - 1) / 2) * 13, 29, 4.5, 0, 7); g.fillStyle = '#fff'; g.fill(); }
+
+function button(label, y) {
+  g.save(); g.translate(W / 2, y + Math.sin(clock * 3) * 2);
+  box(-153, -37, 306, 87, 24, '#17276e66');
+  box(-153, -37, 306, 81, 24, '#ec681e', INK, 6);
+  box(-151, -37, 302, 70, 22, gradient(-37, 33, '#fff886', '#ffcc13'), INK, 3);
+  box(-135, -31, 267, 5, 3, '#fff8c6');
+  path('M-110 -14L-110 12L-89 -1Z', INK);
+  text(label, 18, -1, 30, INK, 'center', 1000);
   g.restore();
 }
-function bug(b) {
-  const r = b.type === 'tank' ? 30 : b.type === 'fast' ? 16 : 22;
-  const x = px(b.x), y = cy(b.lane) + (b.id % 3 - 1) * 20 + (b.eating ? 0 : Math.sin(clock * 12 + b.id) * 2);
-  g.strokeStyle = BUG[b.type]; g.lineWidth = 4; g.lineCap = 'round';
-  for (let i = -1; i <= 1; i++) for (const m of [-1, 1]) {
-    const w = Math.sin(clock * 16 + i * 2 + b.id) * 4;
-    g.beginPath(); g.moveTo(x + i * r * 0.5, y); g.lineTo(x + i * r * 0.7 + w, y + m * r * 1.15); g.stroke();
+
+function splash() {
+  const tall = portrait(), bob = Math.sin(clock * 2) * 7;
+  const best = Math.max(0, ...tries);
+  if (mode === 'title') {
+    // The cast frames the sign in landscape and flanks it vertically on phones.
+    cloud('snow', tall ? 301 : 191, (tall ? 96 : 94) - bob, 1.28, 1, 1, -0.22);
+    cloud('wind', tall ? 298 : 224, (tall ? 455 : 407) + bob, 1.48, 1, 1, 0.15);
+    cloud('ray', tall ? 395 : 138, (tall ? -38 : 255) + bob, tall ? 2.45 : 2.61, 1, 1, 0.17);
+    bug('fast', tall ? 750 : 869, (tall ? 87 : 81) + bob, 1.38, clock * 14, {}, -0.25);
+    bug('tank', tall ? 658 : 934, (tall ? -50 : 238) - bob, tall ? 2.64 : 3.07, clock * 9, {}, -0.19);
+    bug('normal', tall ? 760 : 838, (tall ? 428 : 390) + bob, 1.77, clock * 10, {}, 0.17);
+    bug('normal', tall ? 633 : 952, (tall ? 463 : 432) - bob, 1.09, clock * 12, {}, -0.12);
+    logo(W / 2, tall ? 268 : 208, tall ? 0.9 : 0.96);
+    spark(322, tall ? 184 : 117, 18 + bob, 'white');
+    spark(739, tall ? 358 : 291, 17 - bob, '#fff989');
+    const y = tall ? 551 : 381;
+    const size = tall ? 29 : 24;
+    text('Play for Cloud9 and defend', W / 2, y - size * 0.62, size, '#fff', 'center', 850, 7);
+    text('the JetBrains server', W / 2, y + size * 0.62, size, '#fff', 'center', 850, 7);
+    button('PLAY', y + 85);
+    if (best) text("Today's best · " + best, W / 2, y + 164, 23, '#fff', 'center', 800, 6);
+    text('Unofficial fan project', W / 2, y + 198, 16, '#fff', 'center', 700, 5);
+    return;
   }
-  g.fillStyle = b.hit > 0 ? '#fff' : BUG[b.type];
-  g.beginPath(); g.ellipse(x, y, r * 1.15, r * 0.85, 0, 0, 7); g.fill();
-  if (b.slow) { g.strokeStyle = COL.snow; g.lineWidth = 4; g.stroke(); }
-  g.fillStyle = '#12233a'; g.beginPath(); g.arc(x - r * 0.7, y - r * 0.25, 3.5, 0, 7); g.arc(x - r * 0.7, y + r * 0.25, 3.5, 0, 7); g.fill();
-  if (b.hp < b.max) { box(x - 22, y - r - 14, 44, 6, 3, '#0008'); box(x - 22, y - r - 14, 44 * Math.max(0, b.hp / b.max), 6, 3, '#fff'); }
+  const record = best > 0 && tries.length > 1 && tries.indexOf(best) === tries.length - 1;
+  g.save(); g.translate(W / 2, H / 2); if (tall) g.scale(0.9, 0.9);
+  box(-324, -217, 648, 458, 38, '#0f1d53', INK, 7);
+  box(-319, -214, 638, 445, 35, gradient(-214, 230, '#244398', '#142660'), '#68c6ff', 3);
+  if (s.won) cloud('ray', 0, -215 + bob / 2, 1.64);
+  else bug('tank', 0, -213 + bob / 2, 1.9, clock * 6);
+  text(s.won ? 'Cloud9 saves the server!' : 'Server down!', 0, -136, 39, s.won ? COL.wind : '#ff9db2');
+  text(s.score, 0, -56, 95, '#fff', 'center', 950, 6);
+  text(record ? 'New high score!' : "Today's best · " + best, 0, 10, 25, GOLD);
+  text(Math.floor(s.t) + ' seconds  ·  ' + s.kills + ' of ' + s.total + ' bugs' +
+    (s.won ? '  ·  ' + s.lives + (s.lives === 1 ? ' life (+' : ' lives (+') + s.lives * CFG.lifeBonus + ')' : ''), 0, 53, 21, '#ddf7ff');
+  g.translate(-W / 2, 0); button('PLAY AGAIN', 123);
+  text('Recent scores · ' + tries.slice(-6).join('  ·  '), W / 2, 201, 19, '#b7ddff');
+  g.restore();
+}
+
+function boardBase() {
+  box(12, GY - 5, W - 24, TH * LANES + 19, 24, INK, INK, 6);
+  box(12, GY - 6, W - 24, TH * LANES + 12, 24, '#172e6f', '#72caff', 3);
+  for (const [l, lane] of CFG.lanes.entries()) {
+    const y = GY + l * TH, tint = BUG[lane.bug];
+    box(px(COLS) + 2, y + 4, W - px(COLS) - 24, TH - 8, 14, '#0f2156');
+    text(lane.name, W - 65, cy(l), 28, tint, 'center', 950);
+    for (let i = 0; i < 3; i++) {
+      g.save(); g.translate(W - 204 + i * 27, cy(l)); path('M7 -12L-4 0L7 12', null, '#2b4486', 6); g.restore();
+    }
+    for (let c = 0; c < COLS; c++) {
+      const x = px(c);
+      box(x + 4, y + 5, TW - 8, TH - 10, 14, (l + c) % 2 ? '#284894' : '#25428b', '#4770c4', 1.5);
+      box(x + TW / 2 - 9, cy(l) - 2, 18, 4, 2, '#4b6bbb');
+      box(x + TW / 2 - 2, cy(l) - 9, 4, 18, 2, '#4b6bbb');
+    }
+  }
+}
+
+function board() {
+  const danger = s.bugs.some(b => b.x < 1.4);
+  box(23, GY + 9, 75, TH * LANES - 18, 14, danger ? '#9a3263' : '#446ddd', INK, 4);
+  for (let i = 0; i < CFG.lives; i++) {
+    const y = GY + 17 + (i + 0.5) * (LANES * TH - 34) / CFG.lives - 29, on = i >= CFG.lives - s.lives;
+    box(30, y, 61, 58, 9, on ? '#b7edff' : '#223873', INK, 3);
+    box(36, y + 7, 49, 26, 6, INK);
+    for (let j = 0; j < 3; j++) box(45 + j * 12, y + 14, 6, 12, 3,
+      !on ? '#314784' : danger ? BUG.normal : COL.wind);
+    box(39, y + 41, 28, 6, 3, '#4d79bd'); dot(78, y + 44, 4, on ? INK : '#48619b');
+  }
+  if (!s.placed && s.bugs.length) {
+    const y = GY + s.bugs[0].lane * TH;
+    for (let c = 0; c < COLS; c++)
+      box(px(c) + 4, y + 5, TW - 8, TH - 10, 14, null, GOLD, 3 + Math.sin(clock * 6));
+  }
+  if (hover) {
+    const { lane, col } = hover, how = Sim.canPlace(s, lane, col);
+    if (how) box(px(col) + 4, GY + lane * TH + 5, TW - 8, TH - 10, 14, null, how === 'merge' ? '#fff' : COL[s.hand], 4);
+    if (how === 'new') cloud(s.hand, px(col + 0.5), cy(lane), 1, 1, 0.55);
+  }
+  s.grid.forEach((lane, l) => lane.forEach((k, c) => {
+    if (!k) return;
+    const x = px(c + 0.5), y = cy(l);
+    if (k.type === 'snow') {
+      const w = Math.min(CFG.cloud.snow.reach, COLS - c - 0.5) * TW;
+      box(x, y - 51, w, 102, 12, '#7aedff26');
+      for (let i = 0; i < 6; i++) spark(x + w * (i + 0.5) / 6, y + 39 * Math.sin(clock + i * 4), 6, ICE);
+    }
+    dot(x, y + 37, 34, '#101e5255', 8);
+    cloud(k.type, x, y + Math.sin(clock * 2 + c + l) * 3, 0.92 + k.level * 0.08, k.level, 0.45 + 0.55 * k.hp / k.max);
+  }));
+  positions = formation(s.bugs, TW, TH);
+  for (const { bug: b, x, offset, scale } of positions) {
+    const phase = clock * (b.slow ? 5 : 15) + b.id;
+    bug(b.type, GX + x, cy(b.lane) + offset + Math.sin(phase) * 2, scale, phase, b);
+  }
+  if (hover) {
+    const { lane, col } = hover, how = Sim.canPlace(s, lane, col);
+    if (how === 'merge' || how === 'swap')
+      text(how === 'merge' ? 'MERGE' : 'REPLACE', px(col + 0.5), cy(lane) - 47, 14, '#fff', 'center', 800, 4);
+  }
+}
+
+function effects() {
+  for (const f of fx) {
+    const p = f.t / f.d;
+    g.save(); g.translate(f.x ?? 0, f.y); g.globalAlpha = 1 - p;
+    if (f.k === 'zap') {
+      const dx = f.x2 - f.x;
+      g.beginPath(); g.moveTo(0, 0);
+      for (let i = 1; i < 10; i++) g.lineTo(dx * i / 10, f.dy * i / 10 + Math.sin(i * 3.8 + p * 6) * 11);
+      g.lineTo(dx, f.dy); g.strokeStyle = '#ffae20'; g.lineWidth = 5 + f.lv * 2; g.stroke();
+      g.strokeStyle = '#fffed4'; g.lineWidth = 2 + f.lv; g.stroke();
+      spark(dx, f.dy, 26, '#fff');
+    }
+    if (f.k === 'gust') {
+      g.translate(p * 216, 0);
+      path('M0 -12H62C83 -12 79 -38 63 -31M12 0H98M-8 12H54C74 12 70 40 56 31', null, COL.wind, 5);
+    }
+    if (f.k === 'ring' || f.k === 'pop') {
+      const r = (f.k === 'pop' ? 8 : 32) + p * (f.big ? 55 : 38);
+      const color = f.bad ? BUG.normal : f.big || f.pts ? GOLD : '#fff';
+      g.beginPath(); g.arc(0, 0, r, 0, 7); g.strokeStyle = color; g.lineWidth = f.big ? 6 : 3; g.stroke();
+      for (let i = 0; i < 6; i++) spark(Math.cos(i * 1.047) * r, Math.sin(i * 1.047) * r, f.big ? 14 : 8, color);
+      if (f.pts) text('+' + f.pts, 0, -26 - p * 42, 29, '#fff', 'center', 900, 6);
+    }
+    if (f.k === 'leak') {
+      box(18, -TH / 2 + 3, W - 36, TH - 6, 14, null, BUG.normal, 6);
+      box(23, -TH / 2 + 6, 75, TH - 12, 12, '#ff446666');
+    }
+    g.restore();
+  }
+}
+
+function hud() {
+  const ready = 1 - s.cd / CFG.cooldown, color = COL[s.hand];
+  const rushIn = CFG.rush - s.t, late = s.t > CFG.finalWave;
+  const note = rushIn < 0 ? 'Bug rush!' : rushIn < 10 ? 'Bug rush in ' + Math.ceil(rushIn) + 's'
+    : late ? 'Final wave!' : 'Farther away, more points';
+  const tall = portrait();
+  g.save();
+  if (tall) {
+    if (innerHeight / innerWidth > 1.65) logo(W / 2, -408, 0.59);
+    g.translate(96, -224); g.scale(2, 2);
+  }
+  g.translate(deny > 0 ? Math.sin(clock * 60) * 4 : 0, 0);
+  box(18, 17, 396, 92, 20, '#12265b', INK, 5);
+  box(18, 17, 285, 92, 20, '#193777', ready >= 1 ? color : '#6688d0', 4);
+  cloud(s.hand, 82, 64, 1.09, 1, 0.38 + 0.62 * ready);
+  text(NAME[s.hand], 146, 46, 25, color, 'left', 950);
+  text(SAYS[s.hand], 146, 77, 18, '#d4e8ff', 'left', 600);
+  if (ready < 1) box(37, 95, 247 * ready, 6, 3, color);
+  text('Next', 358, 36, 16, '#bfdcff');
+  cloud(s.next, 358, 75, 0.68);
+  g.restore();
+  if (tall) {
+    text(s.score, W / 2, 724, 94, '#fff', 'center', 950, 13);
+    text(note, W / 2, 817, 39, rushIn < 10 ? '#ff9db2' : late ? GOLD : '#fff', 'center', 800, 9);
+  } else {
+    logo(W / 2 + 34, 63, 0.36);
+    text(s.score, W - 28, 46, 51, '#fff', 'right', 950, 7);
+    text(note, W - 28, 92, 21, rushIn < 10 ? '#ff9db2' : late ? GOLD : '#fff', 'right', 800, 5);
+  }
+  const p = Math.min(1, s.t / CFG.lastSpawn), bar = tall ? 882 : 559;
+  box(27, bar - 11, W - 54, 22, 11, INK, '#94dbff', 2);
+  box(32, bar - 6, (W - 64) * p, 12, 6, late ? GOLD : COL.wind);
+  const marker = 32 + (W - 64) * CFG.finalWave / CFG.lastSpawn;
+  box(marker - 4, bar - 16, 8, 32, 3, GOLD, INK, 2);
+  if (sound.muted) text('M · Muted', 28, bar + (tall ? 45 : 26), tall ? 28 : 16, '#fff', 'left', 800, 4);
+}
+
+// Paint directly into the static layer on layout changes only. Never copy a
+// full-screen bitmap between canvases or clear the background during play.
+let lastLayout;
+function backdrop(v, dpr) {
+  const playing = mode === 'play';
+  const key = [cv.width, cv.height, dpr, v.k, v.x, v.y, W, TH, playing].join();
+  if (key === lastLayout) return;
+  if (still.width !== cv.width) still.width = cv.width;
+  if (still.height !== cv.height) still.height = cv.height;
+  g = background;
+  try {
+    g.setTransform(v.k * dpr, 0, 0, v.k * dpr, v.x * dpr, v.y * dpr);
+    g.lineJoin = g.lineCap = 'round';
+    sky(-v.x / v.k, -v.y / v.k, cv.clientWidth / v.k, cv.clientHeight / v.k, playing);
+    if (playing) boardBase();
+    lastLayout = key;
+  } finally {
+    g = foreground;
+  }
 }
 
 function draw() {
   const v = view(), dpr = Math.min(devicePixelRatio || 1, 2);
-  if (cv.width !== Math.round(innerWidth * dpr) || cv.height !== Math.round(innerHeight * dpr)) { cv.width = Math.round(innerWidth * dpr); cv.height = Math.round(innerHeight * dpr); }
-  g.setTransform(dpr, 0, 0, dpr, 0, 0); g.fillStyle = '#0b1626'; g.fillRect(0, 0, innerWidth, innerHeight);
-  const sh = shake > 0 ? Math.sin(clock * 70) * 7 * shake : 0;
-  g.setTransform(v.k * dpr, 0, 0, v.k * dpr, (v.x + sh * v.k) * dpr, v.y * dpr);
-
-  // Tablero
-  for (let l = 0; l < LANES; l++) for (let c = 0; c < COLS; c++) box(GX + c * TW + 3, GY + l * TH + 3, TW - 6, TH - 6, 12, (l + c) % 2 ? '#15263e' : '#182c48');
-  // Nombre del carril en la entrada, con el tamaño de los bugs que vienen por él.
-  CFG.lanes.forEach((ln, l) => { text(ln.name, GX + COLS * TW + 58, cy(l), 30, BUG[ln.bug] + '90', 'center', 800); });
-  const danger = s.bugs.some(b => b.x < 1.4);
-  box(24, GY + 3, 88, TH * 3 - 6, 14, danger && Math.sin(clock * 14) > 0 ? '#7a2436' : '#1f6feb');
-  for (let i = 0; i < CFG.lives; i++) box(42, GY + 28 + i * 62, 52, 40, 8, i < CFG.lives - s.lives ? '#0b1626' : '#d8ecff');
-
-  if (mode === 'play' && hover) {
-    const how = Sim.canPlace(s, hover.lane, hover.col), x = GX + hover.col * TW, y = GY + hover.lane * TH;
-    box(x + 3, y + 3, TW - 6, TH - 6, 12, null, how === 'merge' ? '#fff' : how ? COL[s.hand] : '#ffffff30');
-    if (how === 'new') cloud(s.hand, x + TW / 2, y + TH / 2, 40, 1, 0.45);
-    if (how === 'merge') text('UNIR', x + TW / 2, y + 16, 15);
-    if (how === 'swap') text('CAMBIAR', x + TW / 2, y + 16, 13, '#ffffffb0');
-  }
-  // Pista de la primera jugada: el carril por el que viene el primer bug.
-  if (mode === 'play' && !s.placed && s.bugs[0]) {
-    const l = s.bugs[0].lane, a = 0.4 + 0.4 * Math.sin(clock * 6);
-    for (let c = 0; c < COLS; c++) { g.globalAlpha = a; box(GX + c * TW + 5, GY + l * TH + 5, TW - 10, TH - 10, 12, null, COL.ray); }
-    g.globalAlpha = 1;
-  }
-  for (let l = 0; l < LANES; l++) for (let c = 0; c < COLS; c++) {
-    const k = s.grid[l][c]; if (!k) continue;
-    const x = px(c + 0.5), y = cy(l);
-    if (k.type === 'snow') { g.globalAlpha = 0.12; box(x, GY + l * TH + 10, Math.min(CFG.cloud.snow.reach, COLS - c - 0.5) * TW, TH - 20, 12, COL.snow); g.globalAlpha = 1; }
-    cloud(k.type, x, y + Math.sin(clock * 2 + c + l) * 2, 36 + k.level * 5, k.level, 0.45 + 0.55 * k.hp / k.max);
-  }
-  s.bugs.forEach(bug);
-  for (const f of fx) {
-    const p = f.t / f.d; g.globalAlpha = 1 - p;
-    if (f.k === 'zap') { g.strokeStyle = '#fff6b0'; g.lineWidth = 2 + f.lv * 2; g.beginPath(); g.moveTo(f.x, f.y); for (let i = 1; i < 5; i++) g.lineTo(f.x + (f.x2 - f.x) * i / 5, f.y + (i % 2 ? 9 : -9)); g.lineTo(f.x2, f.y); g.stroke(); }
-    if (f.k === 'gust') { g.strokeStyle = COL.wind; g.lineWidth = 4; for (const dy of [-22, 0, 22]) { g.beginPath(); g.moveTo(f.x + p * 200, f.y + dy); g.lineTo(f.x + 60 + p * 240, f.y + dy); g.stroke(); } }
-    if (f.k === 'pop') { text('+' + f.pts, f.x, f.y - 20 - p * 40, 24 + Math.min(14, f.pts / 8)); g.strokeStyle = '#fff'; g.lineWidth = 3; g.beginPath(); g.arc(f.x, f.y, 14 + p * 34, 0, 7); g.stroke(); }
-    if (f.k === 'ring') { g.strokeStyle = f.bad ? '#ff5d73' : '#fff'; g.lineWidth = f.big ? 7 : 3; g.beginPath(); g.arc(f.x, f.y, 34 + p * (f.big ? 50 : 26), 0, 7); g.stroke(); }
-    if (f.k === 'leak') { g.fillStyle = '#ff5d73'; g.fillRect(0, f.y - TH / 2, W, TH); }
-    g.globalAlpha = 1;
-  }
-
-  // Nube en la mano, siguiente y puntos
-  if (mode === 'play') {
-    const ready = 1 - s.cd / CFG.cooldown, bad = deny > 0 ? Math.sin(clock * 60) * 4 : 0;
-    box(24 + bad, 22, 270, 104, 16, '#15263e', ready >= 1 ? COL[s.hand] : '#ffffff25');
-    cloud(s.hand, 86 + bad, 72, 48, 1, 0.3 + 0.7 * ready);
-    text(NAME[s.hand], 152 + bad, 58, 27, COL[s.hand], 'left'); text(SAYS[s.hand], 152 + bad, 88, 19, '#ffffffc0', 'left', 500);
-    if (ready < 1) box(24, 120, 270 * ready, 6, 3, COL[s.hand]);
-    text('Luego', 345, 46, 16, '#ffffff90', 'center', 500); cloud(s.next, 345, 86, 26);
-    text(s.score, W - 40, 56, 46, '#fff', 'right');
-    const rushIn = CFG.rush - s.t, late = s.t > CFG.finalWave;
-    const note = rushIn < 0 ? '¡Bugs desatados!' : rushIn < 10 ? `Bugs desatados en ${Math.ceil(rushIn)}` : late ? '¡Oleada final!' : 'más lejos, más puntos';
-    text(note, W - 40, 98, 18, rushIn < 10 ? '#ff5d73' : late ? '#ff9f43' : '#ffffff90', 'right', 600);
-    const p = Math.min(1, s.t / CFG.lastSpawn);
-    box(GX, 528, COLS * TW, 10, 5, '#15263e'); box(GX, 528, COLS * TW * p, 10, 5, '#1f6feb');
-    box(GX + COLS * TW * CFG.finalWave / CFG.lastSpawn, 522, 4, 22, 2, '#ff9f43');
-  }
-  if (mode !== 'play') {
-    g.fillStyle = '#0b1626d8'; g.fillRect(-W, -H, W * 3, H * 3);
-    const best = tries.length ? Math.max(...tries) : 0;
-    if (mode === 'title') {
-      cloud('ray', 380, 170, 62); cloud('snow', 480, 150, 62); cloud('wind', 580, 170, 62);
-      text('Que los bugs no lleguen al servidor', W / 2, 285, 40);
-      box(W / 2 - 130, 350, 260, 76, 38, '#ffd23f'); text('JUGAR', W / 2, 389, 32, '#12233a', 'center', 800);
-      if (best) text('Mejor de hoy: ' + best, W / 2, 470, 22, '#ffffffb0', 'center', 500);
-    } else {
-      const record = s.score >= best && s.score > 0 && tries.length > 1 && tries.indexOf(best) === tries.length - 1;
-      text(s.won ? '¡Servidor a salvo!' : 'El servidor ha caído', W / 2, 130, 40, s.won ? '#b7f7c5' : '#ff8fa0');
-      text(s.score, W / 2, 225, 104);
-      text(record ? '¡Nuevo récord!' : 'Mejor de hoy: ' + best, W / 2, 305, 26, record ? '#ffd23f' : '#ffffffb0');
-      text(`${Math.floor(s.t)} segundos · ${s.kills} de ${s.total} bugs` + (s.won ? ` · ${s.lives} vidas (+${s.lives * CFG.lifeBonus})` : ''), W / 2, 345, 20, '#ffffffb0', 'center', 500);
-      box(W / 2 - 150, 390, 300, 76, 38, '#ffd23f'); text('OTRA VEZ', W / 2, 429, 32, '#12233a', 'center', 800);
-      text('Tus intentos: ' + tries.slice(-6).join('  ·  '), W / 2, 510, 18, '#ffffff90', 'center', 500);
-    }
-  }
+  const w = Math.round(cv.clientWidth * dpr), h = Math.round(cv.clientHeight * dpr);
+  if (!w || !h || !v.k) return;
+  if (cv.width !== w) cv.width = w;
+  if (cv.height !== h) cv.height = h;
+  backdrop(v, dpr);
+  g.resetTransform();
+  g.clearRect(0, 0, w, h);
+  g.setTransform(v.k * dpr, 0, 0, v.k * dpr, v.x * dpr, v.y * dpr);
+  g.lineJoin = g.lineCap = 'round';
+  if (mode !== 'play') { splash(); return; }
+  board(); effects(); hud();
 }
 function tick(ms) {
   const dt = Math.min(0.1, (ms - last) / 1000 || 0); last = ms; clock += dt;
   if (mode === 'play') { acc += dt; while (acc >= STEP && mode === 'play') { acc -= STEP; Sim.step(s); drain(); if (s.over) finish(); } }
-  shake = Math.max(0, shake - dt); deny = Math.max(0, deny - dt);
+  deny = Math.max(0, deny - dt);
   fx.forEach(f => { f.t += dt; }); fx = fx.filter(f => f.t < f.d);
   draw(); requestAnimationFrame(tick);
 }

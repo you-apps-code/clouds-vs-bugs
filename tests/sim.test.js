@@ -30,4 +30,10 @@ test('the fixed course meets the targets for 1st, 2nd and 3rd plays', () => {
   assert.ok(c.win > 0.7 && c.win < 0.95, `3rd: ${c.win}`);
 });
 
-test('the page makes no external requests', () => assert.doesNotMatch(html, /https?:\/\//));
+test('the page and all game scripts are local', () => {
+  assert.doesNotMatch(html, /https?:\/\//);
+  for (const [, file] of html.matchAll(/<script src="([^"]+)"/g)) {
+    assert.match(file, /^[a-z]+\.js$/);
+    assert.doesNotMatch(fs.readFileSync(path.join(__dirname, '../src', file), 'utf8'), /https?:\/\//);
+  }
+});
