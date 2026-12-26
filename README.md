@@ -2,6 +2,8 @@
 
 A lane defense mini game for event booths. One player, one gesture, about 100 seconds: place clouds on three lanes and keep the bugs away from the server.
 
+**Play it now: <https://you-apps-code.github.io/clouds-vs-bugs/>** (nothing to install, no account)
+
 ![Title screen with the clouds on the left and the bugs on the right](docs/title.png)
 
 You play for Cloud9 and defend the JetBrains server. Built for the [Cloud9 x JetBrains: Sky's The Limit Hackathon 2026](https://cloud9.devpost.com/), Category 3: Event Mini Game.
@@ -19,7 +21,7 @@ You play for Cloud9 and defend the JetBrains server. Built for the [Cloud9 x Jet
 
 ## Play
 
-Open `src/index.html` in a browser. There is nothing to install or build.
+Use the [online version](https://you-apps-code.github.io/clouds-vs-bugs/), or download this repository and open `src/index.html` in a browser to play offline. There is nothing to install or build.
 
 ![A game in the final wave, with clouds on the three lanes and bugs coming from the right](docs/play.png)
 
@@ -87,6 +89,7 @@ Requires Node.js for the tests and the simulations. There are no dependencies.
 - `src/art.js` and `src/formation.js`: Canvas artwork and bug spacing.
 - `src/sound.js`: Web Audio cues, generated locally.
 - `src/booth.js` and `src/scores.js`: results, second window and score history.
+- `.github/workflows/pages.yml`: runs the tests and publishes `src/` on every push to `main`.
 
 Add `?seed=7` to the address to try another course, with its own leaderboard.
 
