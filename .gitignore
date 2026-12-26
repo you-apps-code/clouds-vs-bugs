@@ -1,0 +1,7 @@
+# Private workflow (never public)
+.workspace/
+.claude/
+
+.DS_Store
+.env
+node_modules/

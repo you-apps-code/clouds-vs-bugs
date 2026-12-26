@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Nubes contra bugs</title>
+<meta name="claude:search" content="Minijuego de defensa por tres carriles (tower defense) para una persona, de unos 100 segundos. Se toca una casilla para colocar nubes de rayo, nieve o viento y evitar que los bugs lleguen al servidor. Fondo azul oscuro, nubes de colores y bugs dibujados con formas simples. Prototipo.">
+<style>
+  html,body{margin:0;height:100%;background:#0b1626;overflow:hidden;font-family:system-ui,sans-serif}
+  canvas{display:block;width:100vw;height:100vh;height:100dvh;touch-action:none;cursor:pointer}
+</style>
+</head>
+<body>
+<canvas id="c" aria-label="Juego: coloca nubes para que los bugs no lleguen al servidor"></canvas>
+<script src="sim.js"></script>
+<script>
+const { LANES, COLS, STEP, CFG } = Sim;
+const cv = document.getElementById('c'), g = cv.getContext('2d');
+const W = 960, H = 600, GX = 130, GY = 150, TW = 118, TH = 118;      // coordenadas del diseño
+const COL = { ray: '#ffd23f', snow: '#8fe3ff', wind: '#b7f7c5' };
+const NAME = { ray: 'Rayo', snow: 'Nieve', wind: 'Viento' };
+const SAYS = { ray: 'hace daño', snow: 'frena', wind: 'empuja' };
+const BUG = { normal: '#ff5d73', fast: '#ff9f43', tank: '#a55eea' };
+
+// Recorrido único para todo el evento, elegido con course.js. ?seed=7 fuerza otro para pruebas.
+const COURSE = 320;
+const q = new URLSearchParams(location.search), d = new Date();
+const seed = q.has('seed') ? (+q.get('seed') || 0) : COURSE;
+const today = `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;   // la tabla empieza vacía cada día
+const KEY = `nubes-bugs-v4-${seed}-${today}`; // subir la versión al cambiar las reglas: los puntos no son comparables
+let tries = [];
+try { tries = JSON.parse(localStorage.getItem(KEY)) || []; } catch {}
+
+let mode = 'title', s = Sim.create(seed), fx = [], hover = null, shake = 0, acc = 0, last = 0, endAt = 0, clock = 0, deny = 0, mute = false;
+
+let ac;
+function beep(f, len, type = 'sine', vol = 0.05, to = f) {
+  if (mute || !ac) return;
+  const o = ac.createOscillator(), v = ac.createGain(), t = ac.currentTime;
+  o.type = type; o.frequency.setValueAtTime(f, t); o.frequency.exponentialRampToValueAtTime(to, t + len);
+  v.gain.setValueAtTime(vol, t); v.gain.exponentialRampToValueAtTime(0.0001, t + len);
+  o.connect(v).connect(ac.destination); o.start(t); o.stop(t + len);
+}
+function start() {
+  try { ac = ac || new AudioContext(); ac.resume(); } catch {}
+  s = Sim.create(seed); fx = []; shake = 0; acc = 0; mode = 'play';
+}
+function finish() {
+  mode = 'end'; endAt = clock;
+  tries.push(s.score); tries = tries.slice(-50);
+  try { localStorage.setItem(KEY, JSON.stringify(tries)); } catch {}
+  s.won ? [523, 659, 784].forEach((f, i) => setTimeout(() => beep(f, 0.25, 'triangle', 0.08), i * 120)) : beep(300, 0.7, 'sawtooth', 0.05, 70);
+}
+
+const view = () => { const k = Math.min(innerWidth / W, innerHeight / H); return { k, x: (innerWidth - W * k) / 2, y: (innerHeight - H * k) / 2 }; };
+function cell(e) {
+  const v = view(), x = (e.clientX - v.x) / v.k, y = (e.clientY - v.y) / v.k;
+  const col = Math.floor((x - GX) / TW), lane = Math.floor((y - GY) / TH);
+  return col >= 0 && col < COLS && lane >= 0 && lane < LANES ? { lane, col } : null;
+}
+cv.addEventListener('pointermove', e => { hover = e.pointerType === 'mouse' ? cell(e) : null; });
+cv.addEventListener('pointerleave', () => { hover = null; });
+cv.addEventListener('pointerdown', e => {
+  if (mode === 'title') return start();
+  if (mode === 'end') { if (clock - endAt > 0.8) start(); return; }
+  const p = cell(e);
+  if (p && !Sim.place(s, p.lane, p.col)) { deny = 0.25; beep(140, 0.08, 'square', 0.03); }
+});
+addEventListener('keydown', e => {
+  if (e.key === 'm' || e.key === 'M') mute = !mute;
+  if ((e.key === ' ' || e.key === 'Enter') && !e.repeat && mode !== 'play' && (mode === 'title' || clock - endAt > 0.8)) start();
+  if (e.key === 'Escape') mode = 'title';
+});
+
+const px = x => GX + x * TW, cy = l => GY + l * TH + TH / 2;
+function drain() {
+  for (const e of s.events) {
+    const y = cy(e.lane), x = px((e.col ?? 0) + 0.5);
+    if (e.k === 'zap') { fx.push({ k: 'zap', x, y: y - 6, x2: px(e.x), lv: e.level, t: 0, d: 0.14 }); beep(880 + 160 * e.level, 0.05, 'square', 0.012, 300); }
+    if (e.k === 'gust') { fx.push({ k: 'gust', x, y, t: 0, d: 0.45 }); beep(260, 0.25, 'sine', 0.03, 520); }
+    if (e.k === 'pop') { fx.push({ k: 'pop', x: px(e.x), y, t: 0, d: 0.7, pts: e.pts }); beep(420, 0.12, 'triangle', 0.05, 900); }
+    if (e.k === 'new' || e.k === 'swap') { fx.push({ k: 'ring', x, y, t: 0, d: 0.3 }); beep(330, 0.09, 'sine', 0.06, 440); }
+    if (e.k === 'merge') { fx.push({ k: 'ring', x, y, t: 0, d: 0.5, big: 1 }); beep(440, 0.2, 'triangle', 0.08, 990); }
+    if (e.k === 'eaten') { fx.push({ k: 'ring', x, y, t: 0, d: 0.4, bad: 1 }); beep(200, 0.15, 'sawtooth', 0.03, 90); }
+    if (e.k === 'leak') { shake = 0.4; fx.push({ k: 'leak', y, t: 0, d: 0.6 }); beep(160, 0.35, 'sawtooth', 0.07, 50); }
+  }
+  s.events.length = 0;
+}
+
+const text = (t, x, y, size, color = '#fff', align = 'center', weight = 700) => {
+  g.font = `${weight} ${size}px system-ui,sans-serif`; g.textAlign = align; g.textBaseline = 'middle'; g.fillStyle = color; g.fillText(t, x, y);
+};
+function box(x, y, w, h, r, fill, stroke) {
+  g.beginPath(); g.roundRect(x, y, w, h, r);
+  if (fill) { g.fillStyle = fill; g.fill(); }
+  if (stroke) { g.strokeStyle = stroke; g.lineWidth = 3; g.stroke(); }
+}
+function cloud(type, x, y, size, level = 1, alpha = 1) {
+  g.save(); g.globalAlpha *= alpha; g.translate(x, y); g.scale(size / 40, size / 40);
+  g.fillStyle = COL[type];
+  // Una sola silueta: con transparencia no se notan los círculos.
+  g.beginPath();
+  for (const [cx, yy, r] of [[-18, 4, 15], [0, -7, 20], [19, 4, 14]]) { g.moveTo(cx + r, yy); g.arc(cx, yy, r, 0, 7); }
+  g.roundRect(-32, 2, 64, 17, 8); g.fill();
+  g.strokeStyle = g.fillStyle = '#12233a'; g.lineWidth = 3.5; g.lineCap = 'round';
+  g.beginPath();
+  if (type === 'ray') { g.moveTo(4, -15); g.lineTo(-7, 2); g.lineTo(6, 2); g.lineTo(-4, 16); }
+  if (type === 'snow') for (let i = 0; i < 3; i++) { const a = i * Math.PI / 3; g.moveTo(-11 * Math.cos(a), -11 * Math.sin(a)); g.lineTo(11 * Math.cos(a), 11 * Math.sin(a)); }
+  if (type === 'wind') { g.moveTo(-13, -4); g.lineTo(11, -4); g.lineTo(5, -10); g.moveTo(-13, 7); g.lineTo(11, 7); g.lineTo(5, 13); }
+  g.stroke();
+  for (let i = 0; i < level && level > 1; i++) { g.beginPath(); g.arc((i - (level - 1) / 2) * 13, 29, 4.5, 0, 7); g.fillStyle = '#fff'; g.fill(); }
+  g.restore();
+}
+function bug(b) {
+  const r = b.type === 'tank' ? 30 : b.type === 'fast' ? 16 : 22;
+  const x = px(b.x), y = cy(b.lane) + (b.id % 3 - 1) * 20 + (b.eating ? 0 : Math.sin(clock * 12 + b.id) * 2);
+  g.strokeStyle = BUG[b.type]; g.lineWidth = 4; g.lineCap = 'round';
+  for (let i = -1; i <= 1; i++) for (const m of [-1, 1]) {
+    const w = Math.sin(clock * 16 + i * 2 + b.id) * 4;
+    g.beginPath(); g.moveTo(x + i * r * 0.5, y); g.lineTo(x + i * r * 0.7 + w, y + m * r * 1.15); g.stroke();
+  }
+  g.fillStyle = b.hit > 0 ? '#fff' : BUG[b.type];
+  g.beginPath(); g.ellipse(x, y, r * 1.15, r * 0.85, 0, 0, 7); g.fill();
+  if (b.slow) { g.strokeStyle = COL.snow; g.lineWidth = 4; g.stroke(); }
+  g.fillStyle = '#12233a'; g.beginPath(); g.arc(x - r * 0.7, y - r * 0.25, 3.5, 0, 7); g.arc(x - r * 0.7, y + r * 0.25, 3.5, 0, 7); g.fill();
+  if (b.hp < b.max) { box(x - 22, y - r - 14, 44, 6, 3, '#0008'); box(x - 22, y - r - 14, 44 * Math.max(0, b.hp / b.max), 6, 3, '#fff'); }
+}
+
+function draw() {
+  const v = view(), dpr = Math.min(devicePixelRatio || 1, 2);
+  if (cv.width !== Math.round(innerWidth * dpr) || cv.height !== Math.round(innerHeight * dpr)) { cv.width = Math.round(innerWidth * dpr); cv.height = Math.round(innerHeight * dpr); }
+  g.setTransform(dpr, 0, 0, dpr, 0, 0); g.fillStyle = '#0b1626'; g.fillRect(0, 0, innerWidth, innerHeight);
+  const sh = shake > 0 ? Math.sin(clock * 70) * 7 * shake : 0;
+  g.setTransform(v.k * dpr, 0, 0, v.k * dpr, (v.x + sh * v.k) * dpr, v.y * dpr);
+
+  // Tablero
+  for (let l = 0; l < LANES; l++) for (let c = 0; c < COLS; c++) box(GX + c * TW + 3, GY + l * TH + 3, TW - 6, TH - 6, 12, (l + c) % 2 ? '#15263e' : '#182c48');
+  // Nombre del carril en la entrada, con el tamaño de los bugs que vienen por él.
+  CFG.lanes.forEach((ln, l) => { text(ln.name, GX + COLS * TW + 58, cy(l), 30, BUG[ln.bug] + '90', 'center', 800); });
+  const danger = s.bugs.some(b => b.x < 1.4);
+  box(24, GY + 3, 88, TH * 3 - 6, 14, danger && Math.sin(clock * 14) > 0 ? '#7a2436' : '#1f6feb');
+  for (let i = 0; i < CFG.lives; i++) box(42, GY + 28 + i * 62, 52, 40, 8, i < CFG.lives - s.lives ? '#0b1626' : '#d8ecff');
+
+  if (mode === 'play' && hover) {
+    const how = Sim.canPlace(s, hover.lane, hover.col), x = GX + hover.col * TW, y = GY + hover.lane * TH;
+    box(x + 3, y + 3, TW - 6, TH - 6, 12, null, how === 'merge' ? '#fff' : how ? COL[s.hand] : '#ffffff30');
+    if (how === 'new') cloud(s.hand, x + TW / 2, y + TH / 2, 40, 1, 0.45);
+    if (how === 'merge') text('UNIR', x + TW / 2, y + 16, 15);
+    if (how === 'swap') text('CAMBIAR', x + TW / 2, y + 16, 13, '#ffffffb0');
+  }
+  // Pista de la primera jugada: el carril por el que viene el primer bug.
+  if (mode === 'play' && !s.placed && s.bugs[0]) {
+    const l = s.bugs[0].lane, a = 0.4 + 0.4 * Math.sin(clock * 6);
+    for (let c = 0; c < COLS; c++) { g.globalAlpha = a; box(GX + c * TW + 5, GY + l * TH + 5, TW - 10, TH - 10, 12, null, COL.ray); }
+    g.globalAlpha = 1;
+  }
+  for (let l = 0; l < LANES; l++) for (let c = 0; c < COLS; c++) {
+    const k = s.grid[l][c]; if (!k) continue;
+    const x = px(c + 0.5), y = cy(l);
+    if (k.type === 'snow') { g.globalAlpha = 0.12; box(x, GY + l * TH + 10, Math.min(CFG.cloud.snow.reach, COLS - c - 0.5) * TW, TH - 20, 12, COL.snow); g.globalAlpha = 1; }
+    cloud(k.type, x, y + Math.sin(clock * 2 + c + l) * 2, 36 + k.level * 5, k.level, 0.45 + 0.55 * k.hp / k.max);
+  }
+  s.bugs.forEach(bug);
+  for (const f of fx) {
+    const p = f.t / f.d; g.globalAlpha = 1 - p;
+    if (f.k === 'zap') { g.strokeStyle = '#fff6b0'; g.lineWidth = 2 + f.lv * 2; g.beginPath(); g.moveTo(f.x, f.y); for (let i = 1; i < 5; i++) g.lineTo(f.x + (f.x2 - f.x) * i / 5, f.y + (i % 2 ? 9 : -9)); g.lineTo(f.x2, f.y); g.stroke(); }
+    if (f.k === 'gust') { g.strokeStyle = COL.wind; g.lineWidth = 4; for (const dy of [-22, 0, 22]) { g.beginPath(); g.moveTo(f.x + p * 200, f.y + dy); g.lineTo(f.x + 60 + p * 240, f.y + dy); g.stroke(); } }
+    if (f.k === 'pop') { text('+' + f.pts, f.x, f.y - 20 - p * 40, 24 + Math.min(14, f.pts / 8)); g.strokeStyle = '#fff'; g.lineWidth = 3; g.beginPath(); g.arc(f.x, f.y, 14 + p * 34, 0, 7); g.stroke(); }
+    if (f.k === 'ring') { g.strokeStyle = f.bad ? '#ff5d73' : '#fff'; g.lineWidth = f.big ? 7 : 3; g.beginPath(); g.arc(f.x, f.y, 34 + p * (f.big ? 50 : 26), 0, 7); g.stroke(); }
+    if (f.k === 'leak') { g.fillStyle = '#ff5d73'; g.fillRect(0, f.y - TH / 2, W, TH); }
+    g.globalAlpha = 1;
+  }
+
+  // Nube en la mano, siguiente y puntos
+  if (mode === 'play') {
+    const ready = 1 - s.cd / CFG.cooldown, bad = deny > 0 ? Math.sin(clock * 60) * 4 : 0;
+    box(24 + bad, 22, 270, 104, 16, '#15263e', ready >= 1 ? COL[s.hand] : '#ffffff25');
+    cloud(s.hand, 86 + bad, 72, 48, 1, 0.3 + 0.7 * ready);
+    text(NAME[s.hand], 152 + bad, 58, 27, COL[s.hand], 'left'); text(SAYS[s.hand], 152 + bad, 88, 19, '#ffffffc0', 'left', 500);
+    if (ready < 1) box(24, 120, 270 * ready, 6, 3, COL[s.hand]);
+    text('Luego', 345, 46, 16, '#ffffff90', 'center', 500); cloud(s.next, 345, 86, 26);
+    text(s.score, W - 40, 56, 46, '#fff', 'right');
+    const rushIn = CFG.rush - s.t, late = s.t > CFG.finalWave;
+    const note = rushIn < 0 ? '¡Bugs desatados!' : rushIn < 10 ? `Bugs desatados en ${Math.ceil(rushIn)}` : late ? '¡Oleada final!' : 'más lejos, más puntos';
+    text(note, W - 40, 98, 18, rushIn < 10 ? '#ff5d73' : late ? '#ff9f43' : '#ffffff90', 'right', 600);
+    const p = Math.min(1, s.t / CFG.lastSpawn);
+    box(GX, 528, COLS * TW, 10, 5, '#15263e'); box(GX, 528, COLS * TW * p, 10, 5, '#1f6feb');
+    box(GX + COLS * TW * CFG.finalWave / CFG.lastSpawn, 522, 4, 22, 2, '#ff9f43');
+  }
+  if (mode !== 'play') {
+    g.fillStyle = '#0b1626d8'; g.fillRect(-W, -H, W * 3, H * 3);
+    const best = tries.length ? Math.max(...tries) : 0;
+    if (mode === 'title') {
+      cloud('ray', 380, 170, 62); cloud('snow', 480, 150, 62); cloud('wind', 580, 170, 62);
+      text('Que los bugs no lleguen al servidor', W / 2, 285, 40);
+      box(W / 2 - 130, 350, 260, 76, 38, '#ffd23f'); text('JUGAR', W / 2, 389, 32, '#12233a', 'center', 800);
+      if (best) text('Mejor de hoy: ' + best, W / 2, 470, 22, '#ffffffb0', 'center', 500);
+    } else {
+      const record = s.score >= best && s.score > 0 && tries.length > 1 && tries.indexOf(best) === tries.length - 1;
+      text(s.won ? '¡Servidor a salvo!' : 'El servidor ha caído', W / 2, 130, 40, s.won ? '#b7f7c5' : '#ff8fa0');
+      text(s.score, W / 2, 225, 104);
+      text(record ? '¡Nuevo récord!' : 'Mejor de hoy: ' + best, W / 2, 305, 26, record ? '#ffd23f' : '#ffffffb0');
+      text(`${Math.floor(s.t)} segundos · ${s.kills} de ${s.total} bugs` + (s.won ? ` · ${s.lives} vidas (+${s.lives * CFG.lifeBonus})` : ''), W / 2, 345, 20, '#ffffffb0', 'center', 500);
+      box(W / 2 - 150, 390, 300, 76, 38, '#ffd23f'); text('OTRA VEZ', W / 2, 429, 32, '#12233a', 'center', 800);
+      text('Tus intentos: ' + tries.slice(-6).join('  ·  '), W / 2, 510, 18, '#ffffff90', 'center', 500);
+    }
+  }
+}
+function tick(ms) {
+  const dt = Math.min(0.1, (ms - last) / 1000 || 0); last = ms; clock += dt;
+  if (mode === 'play') { acc += dt; while (acc >= STEP && mode === 'play') { acc -= STEP; Sim.step(s); drain(); if (s.over) finish(); } }
+  shake = Math.max(0, shake - dt); deny = Math.max(0, deny - dt);
+  fx.forEach(f => { f.t += dt; }); fx = fx.filter(f => f.t < f.d);
+  draw(); requestAnimationFrame(tick);
+}
+requestAnimationFrame(tick);
+</script>
+</body>
+</html>
