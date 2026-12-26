@@ -12,11 +12,81 @@
   canvas{position:fixed;inset:0;display:block;width:100vw;height:100vh;height:100dvh}
   #scenery{pointer-events:none}
   #c{touch-action:none;cursor:pointer;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none}
+  button{font:inherit;cursor:pointer;color:#101b46;font-weight:900;border:.13em solid #101b46;
+    border-radius:.65em;background:#77ffbc;box-shadow:0 .14em #101b46;touch-action:manipulation}
+  button:focus-visible,#result input:focus{outline:.12em solid white;outline-offset:.1em}
+  button:hover:enabled{filter:brightness(1.08)}
+  button:active:enabled{translate:0 .1em}
+  #controls{position:fixed;translate:-50% -50%;width:max-content;white-space:nowrap}
+  #actions:not([hidden]){display:flex;align-items:center;gap:22px}
+  #actions.stacked{flex-direction:column;gap:18px}
+  #controls button{font-size:24px;padding:0 1em;height:68px;background:#193777;color:white;
+    border:4px solid #78cbff;box-shadow:0 5px #101b46,0 0 0 3px #101b46}
+  #controls #play,#result #replay,#resume{background:linear-gradient(#fff886,#ffcc13);color:#101b46;
+    box-shadow:0 .17em #ec681e,0 .3em #101b46;font-weight:1000}
+  #controls #play{width:242px;height:76px;font-size:30px;border:4px solid #101b46}
+  #actions.stacked #play,#actions.stacked #leaders{width:306px}
+  #leaders svg{vertical-align:-.22em;width:1.25em;margin-right:.45em;fill:#ffe74b}
+  #controls #exit{height:46px;font-size:20px;border-width:3px}
+  #result,dialog{position:absolute;inset:0;margin:auto;box-sizing:border-box;width:54em;
+    font-size:min(1.7vw,1.66vh);font-size:min(1.7vw,1.66dvh);text-align:center;
+    padding:2em 1em;color:white;background:linear-gradient(#244398,#142660);border:.34em solid #72caff;
+    border-radius:3em;box-shadow:0 .7em 0 #101b46,0 0 0 .45em #101b46;font-weight:800}
+  dialog{width:48em;padding:3em 1em}
+  dialog::backdrop{background:#071135b8}
+  dialog h2{margin:0;font-size:3.4em}
+  dialog p{font-size:2em;color:#d4e8ff;margin:.5em 0 1.4em}
+  dialog button{font-size:2.2em;height:2.6em;padding:0 1em;margin:0 .4em}
+  #leave{background:#ff9db2}
+  #result{height:54em}
+  #outcome{font-size:3.3em;line-height:1.25}
+  #points{font-size:8em;font-weight:1000;line-height:1.1;text-shadow:0 .06em #101b46}
+  #best{font-size:2.4em;color:#ffe74b}
+  #stats,#recent{font-size:1.85em;color:#d4e8ff;margin-top:.5em}
+  #result label{display:block;font-size:1.9em;margin:1.15em 0 .45em}
+  .signature{display:flex;align-items:center;justify-content:center;gap:1.8em}
+  #result input{box-sizing:border-box;font:inherit;border-radius:.6em;border:.13em solid #78cbff;
+    width:5.2em;line-height:1.65;text-align:center;letter-spacing:.16em;padding-left:.16em;
+    background:#101e52;color:white;font-size:3em}
+  #result input::placeholder{color:#8eafe0}
+  #save{font-size:2.3em;height:2.45em;width:5.2em}
+  #result button:disabled{background:#96b9df;cursor:default}
+  #result #replay{display:block;height:2.45em;margin:.95em auto .75em;font-size:2.6em;width:11em}
+  #result footer{margin-top:.65em;font-size:1.7em;color:#a6eaff}
 </style>
 </head>
 <body>
 <canvas id="scenery" aria-hidden="true"></canvas>
 <canvas id="c" aria-label="Clouds vs Bugs. Place clouds to keep bugs away from the server."></canvas>
+<div id="controls" hidden>
+  <div id="actions" hidden>
+    <button id="play"><span aria-hidden="true">▶&nbsp;</span> PLAY</button>
+    <button id="leaders"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 2h14v2h4v3a7 7 0 0 1-7 7 7 7 0 0 1-3 1v4h4v3H7v-3h4v-4a7 7 0 0 1-3-1 7 7 0 0 1-7-7V4h4zm0 4H3v1q0 3 3 4L5 8zm14 0v2l-1 3q3-1 3-4V6z"/></svg>LEADERBOARD</button>
+  </div>
+  <button id="back" hidden>← BACK</button>
+  <button id="exit" hidden>EXIT</button>
+</div>
+<dialog id="quit" aria-labelledby="question" aria-describedby="warning">
+  <h2 id="question">Leave this game?</h2>
+  <p id="warning">Your score won't be saved.</p>
+  <button id="resume" autofocus>Resume</button>
+  <button id="leave">Leave game</button>
+</dialog>
+<form id="result" hidden autocomplete="off" aria-label="Game result">
+  <div id="outcome"></div>
+  <div id="points"></div>
+  <div id="best"></div>
+  <div id="stats"></div>
+  <label for="initials">Leaderboard initials (optional)</label>
+  <div class="signature">
+    <input id="initials" maxlength="3" placeholder="ABC" autocapitalize="characters" spellcheck="false">
+    <button id="save" type="submit">Save</button>
+  </div>
+  <button id="replay" type="button">PLAY AGAIN</button>
+  <div id="recent"></div>
+  <footer>Back to start in <span id="count"></span>s</footer>
+</form>
+<script src="scores.js"></script>
 <script src="sim.js"></script>
 <script src="formation.js"></script>
 <script src="art.js"></script>
@@ -32,23 +102,18 @@ const NAME = { ray: 'Lightning', snow: 'Snow', wind: 'Wind' };
 const SAYS = { ray: 'deals damage', snow: 'slows bugs', wind: 'pushes back' };
 // One fixed course for the event, selected with course.js. Use ?seed=7 to test another course.
 const COURSE = 320;
-const q = new URLSearchParams(location.search), d = new Date();
+const q = new URLSearchParams(location.search);
 const seed = q.has('seed') ? (+q.get('seed') || 0) : COURSE;
-const today = `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;   // Scores reset daily.
-const KEY = `nubes-bugs-v4-${seed}-${today}`; // Bump the version when rule changes make scores incomparable.
-let tries = [];
-try { tries = JSON.parse(localStorage.getItem(KEY)) || []; } catch {}
-
 let mode = 'title', s = Sim.create(seed), fx = [], hover = null, acc = 0, last = 0, endAt = 0, clock = 0, deny = 0;
 
 function start() {
+  closeResult();
   sound.enable(); sound.play('start');
   s = Sim.create(seed); fx = []; positions = []; hover = null; deny = acc = 0; mode = 'play';
 }
 function finish() {
   mode = 'end'; endAt = clock;
-  tries.push(s.score); tries = tries.slice(-50);
-  try { localStorage.setItem(KEY, JSON.stringify(tries)); } catch {}
+  showResult();
   sound.play(s.won ? 'won' : 'lost');
 }
 
@@ -58,7 +123,7 @@ const landscape = matchMedia('(orientation: landscape) and (pointer: coarse)');
 const root = document.documentElement;
 let fullscreenRequested = false;
 async function enterLandscape() {
-  if (!landscape.matches || fullscreenRequested || document.fullscreenElement ||
+  if (spectator || !landscape.matches || fullscreenRequested || document.fullscreenElement ||
       document.webkitFullscreenElement || navigator.userActivation?.isActive === false) return;
   const request = root.requestFullscreen || root.webkitRequestFullscreen;
   if (!request || document.fullscreenEnabled === false) return;
@@ -79,6 +144,14 @@ landscape.addEventListener('change', async () => {
   }
 });
 cv.addEventListener('pointerup', enterLandscape);
+const controls = document.getElementById('controls'), quit = document.getElementById('quit');
+const actions = document.getElementById('actions'), back = document.getElementById('back'), exit = document.getElementById('exit');
+document.getElementById('play').addEventListener('click', () => { enterLandscape(); start(); });
+document.getElementById('leaders').addEventListener('click', () => { mode = 'leaders'; });
+back.addEventListener('click', () => home());
+exit.addEventListener('click', () => { if (mode === 'play') quit.showModal(); });
+document.getElementById('resume').addEventListener('click', () => quit.close());
+document.getElementById('leave').addEventListener('click', () => { quit.close(); home(); });
 
 const portrait = () => cv.clientWidth < cv.clientHeight * 0.95;
 function view() {
@@ -102,15 +175,28 @@ function cell(e) {
 cv.addEventListener('pointermove', e => { hover = mode === 'play' && e.pointerType === 'mouse' ? cell(e) : null; });
 cv.addEventListener('pointerleave', () => { hover = null; });
 cv.addEventListener('pointerdown', e => {
+  if (spectator || quit.open || mode === 'end' || mode === 'leaders') return;
   if (mode === 'title') return start();
-  if (mode === 'end') { if (clock - endAt > 0.8) start(); return; }
   const p = cell(e);
   if (p && !Sim.place(s, p.lane, p.col)) { deny = 0.25; sound.play('deny'); }
 });
 addEventListener('keydown', e => {
-  if (e.key === 'm' || e.key === 'M') sound.toggle();
-  if ((e.key === ' ' || e.key === 'Enter') && !e.repeat && mode !== 'play' && (mode === 'title' || clock - endAt > 0.8)) start();
-  if (e.key === 'Escape') mode = 'title';
+  if (spectator || quit.open || e.ctrlKey || e.altKey || e.metaKey) return;
+  if (e.key === 'Escape' && !e.repeat) {
+    e.preventDefault();
+    return mode === 'play' ? quit.showModal() : home();
+  }
+  if (controls.contains(e.target) && (e.key === ' ' || e.key === 'Enter')) return;
+  if (mode === 'end') {
+    if (result.contains(e.target)) return;
+    if (/^[a-z]$/i.test(e.key) && !nameInput.disabled) {
+      nameInput.focus();
+      return;
+    }
+  }
+  if (mode === 'title' && e.key.toLowerCase() === 'l' && !e.repeat) return openBoard();
+  if (e.key.toLowerCase() === 'm') sound.toggle();
+  if ((e.key === ' ' || e.key === 'Enter') && !e.repeat && (mode === 'title' || (mode === 'end' && clock - endAt > 0.8))) start();
 });
 
 const px = x => GX + x * TW, cy = l => GY + l * TH + TH / 2;
@@ -140,55 +226,49 @@ function text(t, x, y, size, color = '#fff', align = 'center', weight = 800, out
   g.fillStyle = color; g.fillText(t, x, y);
 }
 
-function button(label, y) {
-  g.save(); g.translate(W / 2, y + Math.sin(clock * 3) * 2);
-  box(-153, -37, 306, 87, 24, '#17276e66');
-  box(-153, -37, 306, 81, 24, '#ec681e', INK, 6);
-  box(-151, -37, 302, 70, 22, gradient(-37, 33, '#fff886', '#ffcc13'), INK, 3);
-  box(-135, -31, 267, 5, 3, '#fff8c6');
-  path('M-110 -14L-110 12L-89 -1Z', INK);
-  text(label, 18, -1, 30, INK, 'center', 1000);
-  g.restore();
+// Keep native buttons aligned with the canvas, including on rotation.
+function layoutControls(v) {
+  controls.hidden = spectator || mode === 'end';
+  if (controls.hidden) return;
+  const tall = portrait();
+  actions.hidden = mode !== 'title';
+  actions.className = tall ? 'stacked' : '';
+  back.hidden = mode !== 'leaders';
+  exit.hidden = mode !== 'play';
+  let x = W / 2, y = tall ? 638 : 467, scale = 1;
+  if (mode === 'leaders') {
+    x = tall ? W / 2 : 216;
+    y = tall ? 717 : 520;
+  } else if (mode === 'play') {
+    x = W - (tall ? 150 : 70);
+    y = tall ? 724 : 559;
+    scale = tall ? 2 : 1;
+  }
+  controls.style.left = v.x + x * v.k + 'px';
+  controls.style.top = v.y + y * v.k + 'px';
+  controls.style.transform = 'scale(' + v.k * scale + ')';
 }
 
 function splash() {
   const tall = portrait(), bob = Math.sin(clock * 2) * 7;
-  const best = Math.max(0, ...tries);
-  if (mode === 'title') {
-    // The cast frames the sign in landscape and flanks it vertically on phones.
-    cloud('snow', tall ? 301 : 191, (tall ? 96 : 94) - bob, 1.28, 1, 1, -0.22);
-    cloud('wind', tall ? 298 : 224, (tall ? 455 : 407) + bob, 1.48, 1, 1, 0.15);
-    cloud('ray', tall ? 395 : 138, (tall ? -38 : 255) + bob, tall ? 2.45 : 2.61, 1, 1, 0.17);
-    bug('fast', tall ? 750 : 869, (tall ? 87 : 81) + bob, 1.38, clock * 14, {}, -0.25);
-    bug('tank', tall ? 658 : 934, (tall ? -50 : 238) - bob, tall ? 2.64 : 3.07, clock * 9, {}, -0.19);
-    bug('normal', tall ? 760 : 838, (tall ? 428 : 390) + bob, 1.77, clock * 10, {}, 0.17);
-    bug('normal', tall ? 633 : 952, (tall ? 463 : 432) - bob, 1.09, clock * 12, {}, -0.12);
-    logo(W / 2, tall ? 268 : 208, tall ? 0.9 : 0.96);
-    spark(322, tall ? 184 : 117, 18 + bob, 'white');
-    spark(739, tall ? 358 : 291, 17 - bob, '#fff989');
-    const y = tall ? 551 : 381;
-    const size = tall ? 29 : 24;
-    text('Play for Cloud9 and defend', W / 2, y - size * 0.62, size, '#fff', 'center', 850, 7);
-    text('the JetBrains server', W / 2, y + size * 0.62, size, '#fff', 'center', 850, 7);
-    button('PLAY', y + 85);
-    if (best) text("Today's best · " + best, W / 2, y + 164, 23, '#fff', 'center', 800, 6);
-    text('Unofficial fan project', W / 2, y + 198, 16, '#fff', 'center', 700, 5);
-    return;
-  }
-  const record = best > 0 && tries.length > 1 && tries.indexOf(best) === tries.length - 1;
-  g.save(); g.translate(W / 2, H / 2); if (tall) g.scale(0.9, 0.9);
-  box(-324, -217, 648, 458, 38, '#0f1d53', INK, 7);
-  box(-319, -214, 638, 445, 35, gradient(-214, 230, '#244398', '#142660'), '#68c6ff', 3);
-  if (s.won) cloud('ray', 0, -215 + bob / 2, 1.64);
-  else bug('tank', 0, -213 + bob / 2, 1.9, clock * 6);
-  text(s.won ? 'Cloud9 saves the server!' : 'Server down!', 0, -136, 39, s.won ? COL.wind : '#ff9db2');
-  text(s.score, 0, -56, 95, '#fff', 'center', 950, 6);
-  text(record ? 'New high score!' : "Today's best · " + best, 0, 10, 25, GOLD);
-  text(Math.floor(s.t) + ' seconds  ·  ' + s.kills + ' of ' + s.total + ' bugs' +
-    (s.won ? '  ·  ' + s.lives + (s.lives === 1 ? ' life (+' : ' lives (+') + s.lives * CFG.lifeBonus + ')' : ''), 0, 53, 21, '#ddf7ff');
-  g.translate(-W / 2, 0); button('PLAY AGAIN', 123);
-  text('Recent scores · ' + tries.slice(-6).join('  ·  '), W / 2, 201, 19, '#b7ddff');
-  g.restore();
+  const best = scores.reduce((max, row) => Math.max(max, row.score), 0);
+  // The cast frames the sign in landscape and flanks it vertically on phones.
+  cloud('snow', tall ? 301 : 191, (tall ? 96 : 94) - bob, 1.28, 1, 1, -0.22);
+  cloud('wind', tall ? 286 : 181, (tall ? 431 : 407) + bob, 1.48, 1, 1, 0.15);
+  cloud('ray', tall ? 395 : 138, (tall ? -38 : 255) + bob, tall ? 2.45 : 2.61, 1, 1, 0.17);
+  bug('fast', tall ? 750 : 869, (tall ? 87 : 81) + bob, 1.38, clock * 14, {}, -0.25);
+  bug('tank', tall ? 658 : 934, (tall ? -50 : 238) - bob, tall ? 2.64 : 3.07, clock * 9, {}, -0.19);
+  bug('normal', tall ? 773 : 870, (tall ? 425 : 390) + bob, 1.77, clock * 10, {}, 0.17);
+  bug('normal', tall ? 680 : 978, (tall ? 425 : 432) - bob, 1.09, clock * 12, {}, -0.12);
+  logo(W / 2, tall ? 268 : 208, tall ? 0.9 : 0.96);
+  spark(322, tall ? 184 : 117, 18 + bob, 'white');
+  spark(739, tall ? 358 : 291, 17 - bob, '#fff989');
+  const y = tall ? 509 : 381;
+  const size = tall ? 29 : 24;
+  text('Play for Cloud9 and defend', W / 2, y - size * 0.62, size, '#fff', 'center', 850, 7);
+  text('the JetBrains server', W / 2, y + size * 0.62, size, '#fff', 'center', 850, 7);
+  if (best) text('All-time best · ' + best, W / 2, tall ? 745 : 545, 23, '#fff', 'center', 800, 6);
+  text('Unofficial fan project', W / 2, tall ? 774 : 579, 16, '#fff', 'center', 700, 5);
 }
 
 function boardBase() {
@@ -315,9 +395,10 @@ function hud() {
     text(note, W - 28, 92, 21, rushIn < 10 ? '#ff9db2' : late ? GOLD : '#fff', 'right', 800, 5);
   }
   const p = Math.min(1, s.t / CFG.lastSpawn), bar = tall ? 882 : 559;
-  box(27, bar - 11, W - 54, 22, 11, INK, '#94dbff', 2);
-  box(32, bar - 6, (W - 64) * p, 12, 6, late ? GOLD : COL.wind);
-  const marker = 32 + (W - 64) * CFG.finalWave / CFG.lastSpawn;
+  const length = W - (tall ? 64 : 176);
+  box(27, bar - 11, length + 10, 22, 11, INK, '#94dbff', 2);
+  box(32, bar - 6, length * p, 12, 6, late ? GOLD : COL.wind);
+  const marker = 32 + length * CFG.finalWave / CFG.lastSpawn;
   box(marker - 4, bar - 16, 8, 32, 3, GOLD, INK, 2);
   if (sound.muted) text('M · Muted', 28, bar + (tall ? 45 : 26), tall ? 28 : 16, '#fff', 'left', 800, 4);
 }
@@ -327,8 +408,9 @@ function hud() {
 let lastLayout;
 function backdrop(v, dpr) {
   const playing = mode === 'play';
-  const key = [cv.width, cv.height, dpr, v.k, v.x, v.y, W, TH, playing].join();
-  if (key === lastLayout) return;
+  const key = [cv.width, cv.height, dpr, v.k, v.x, v.y, W, TH, mode].join();
+  if (key === lastLayout) return false;
+  layoutControls(v);
   if (still.width !== cv.width) still.width = cv.width;
   if (still.height !== cv.height) still.height = cv.height;
   g = background;
@@ -338,6 +420,7 @@ function backdrop(v, dpr) {
     sky(-v.x / v.k, -v.y / v.k, cv.clientWidth / v.k, cv.clientHeight / v.k, playing);
     if (playing) boardBase();
     lastLayout = key;
+    return true;
   } finally {
     g = foreground;
   }
@@ -349,22 +432,36 @@ function draw() {
   if (!w || !h || !v.k) return;
   if (cv.width !== w) cv.width = w;
   if (cv.height !== h) cv.height = h;
-  backdrop(v, dpr);
+  const layoutChanged = backdrop(v, dpr);
+  if (!layoutChanged && mode === 'leaders') return;
   g.resetTransform();
   g.clearRect(0, 0, w, h);
   g.setTransform(v.k * dpr, 0, 0, v.k * dpr, v.x * dpr, v.y * dpr);
   g.lineJoin = g.lineCap = 'round';
-  if (mode !== 'play') { splash(); return; }
+  if (spectator || mode === 'leaders') return leaderboard();
+  if (mode === 'title') return splash();
+  if (mode === 'end') return;
   board(); effects(); hud();
 }
-function tick(ms) {
-  const dt = Math.min(0.1, (ms - last) / 1000 || 0); last = ms; clock += dt;
+function advance(dt) {
+  if (quit.open) return;
+  clock += dt;
   if (mode === 'play') { acc += dt; while (acc >= STEP && mode === 'play') { acc -= STEP; Sim.step(s); drain(); if (s.over) finish(); } }
   deny = Math.max(0, deny - dt);
   fx.forEach(f => { f.t += dt; }); fx = fx.filter(f => f.t < f.d);
+  if (mode === 'end') updateTimer();
+}
+function tick(ms) {
+  advance(Math.min(0.1, (ms - last) / 1000 || 0));
+  last = ms;
   draw(); requestAnimationFrame(tick);
 }
-requestAnimationFrame(tick);
+</script>
+<script src="booth.js"></script>
+<script>
+listenForScores();
+if (spectator) draw();
+else requestAnimationFrame(tick);
 </script>
 </body>
 </html>
